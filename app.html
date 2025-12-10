@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>FHIR EMR 影像與分析模擬系統 (模型在本機推送結果)</title>
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        background: #eef2f5;
+        margin: 0;
+        padding: 20px;
+    }
+    h2 { margin-bottom: 10px; }
+    .container {
+        max-width: 900px;
+        margin: auto;
+    }
+    .nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+    .nav button {
+        padding: 10px 20px;
+        background: #3269d1;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+    .nav button:hover { background: #274ea8; }
+    .card {
+        background: white;
+        padding: 20px;
+        border-radius: 8px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+        margin-bottom: 20px;
+    }
+    label { display:block; margin: 8px 0 5px; font-weight: bold; }
+    input, select {
+        width: 100%;
+        padding: 8px;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+        box-sizing: border-box;
+    }
+    input[type="file"] {
+        padding: 6px;
+    }
+    .submit-btn {
+        margin-top: 15px;
+        padding: 10px 20px;
+        background: #28a745;
+        color:white;
+        border: none;
+        border-radius: 6px;
+        cursor:pointer;
+        transition: background 0.2s;
+    }
+    .submit-btn:hover { background: #1e7e34; }
+    #result {
+        margin-top: 20px;
+        white-space: pre-wrap;
+        padding: 15px;
+        background: #19243b;
+        color: rgb(196, 216, 255);
+        border-radius: 6px;
+        font-family: monospace;
+        overflow-x: auto;
+    }
+    #notes {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        width: 250px;
+        max-height: 90%;
+        overflow-y: auto;
+        background: #fff;
+        padding: 15px;
+        border-radius: 8px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        z-index: 1000;
+    }
+    #notes h2 { font-size: 18px; margin-bottom: 10px; border-bottom: 2px solid #3269d1; padding-bottom: 5px;}
+    #noteList { padding-left: 0; list-style-type: none; }
+    #noteList li { 
+        padding: 5px 0; 
+        border-bottom: 1px dotted #eee;
+        font-size: 14px;
+        color: #333;
+    }
+    #notes input { margin-bottom: 5px; width: 100%; padding: 6px; border-radius: 6px; border: 1px solid #ccc; }
+    #notes .submit-btn { width: 100%; padding: 6px; font-size: 14px; background: #6c757d; }
+    #notes .submit-btn:hover { background: #5a6268; }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <h1>EMR 影像與分析模擬系統</h1>
+    <p>選擇要建立的 FHIR Resource，並直接上傳至 HAPI FHIR Server (203.64.84.177)。</p>
+
+    <div class="nav">
+        <button onclick="showSection('org')">🏥 建立 Organization</button>
+        <button onclick="showSection('pat')">🧑‍⚕️ 建立 Patient (含科別)</button>
+        <button onclick="showSection('obs')">📊 建立 Observation</button>
+        <button onclick="showSection('img')">🖼️ 影像 AI 分析</button>
+        <button onclick="showSection('search')">🔍 調閱資料</button>
+    </div>
+
+    <div id="org" class="card" style="display:none;">
+        <h2>🏥 建立 Organization</h2>
+        <label>名稱</label>
+        <input id="orgName" placeholder="例如：台中醫院">
+        <button class="submit-btn" onclick="createOrganization()">建立 Organization</button>
+    </div>
+
+    <div id="pat" class="card" style="display:none;">
+        <h2>🧑‍⚕️ 建立 Patient</h2>
+        <label>姓氏</label>
+        <input id="patFamily" placeholder="例如：Chen">
+        <label>名字</label>
+        <input id="patGiven" placeholder="例如：Amy">
+        <label>生日</label>
+        <input type="date" id="patBirthDate">
+        <label>性別</label>
+        <select id="patGender">
+            <option value="female">女性</option>
+            <option value="male">男性</option>
+            <option value="other">其他</option>
+            <option value="unknown">未知</option>
+        </select>
+        <label>Managing Organization ID</label>
+        <input id="patOrgId" placeholder="例如：123 或 Organization/123">
+        <label>科別 (Department)</label>
+        <select id="patDepartment">
+            <option value="">-- 請選擇 --</option>
+            <option value="Cardiology">心臟科 (Cardiology)</option>
+            <option value="Oncology">腫瘤科 (Oncology)</option>
+            <option value="Radiology">放射科 (Radiology)</option>
+            <option value="GeneralSurgery">一般外科 (General Surgery)</option>
+        </select>
+        <button class="submit-btn" onclick="createPatient()">建立 Patient</button>
+    </div>
+
+    <div id="obs" class="card" style="display:none;">
+        <h2>📊 建立 Observation</h2>
+        <label>身高（cm）</label>
+        <input id="obsHeight" value="">
+        <label>體重（kg）</label>
+        <input id="obsWeight" value="">
+        <label>體溫（°C）</label>
+        <input id="obsTemp" value="">
+        <label>脈搏（bpm）</label>
+        <input id="obsPulse" value="">
+        <label>Subject（Patient ID）</label>
+        <input id="obsPatId" placeholder="例如：123 或 Patient/123">
+        <button class="submit-btn" onclick="createObservation()">建立 Observation</button>
+    </div>
+
+    <div id="img" class="card" style="display:none;">
+        <h2>🖼️ 影像分析與管理 (AI 輔助)</h2>
+        <label>選擇影像檔 (.jpg, .png, etc.)</label>
+        <input type="file" id="imgFile" accept="image/jpeg,image/png">
+        
+        <label>Subject（Patient ID）</label>
+        <input id="imgPatId" placeholder="例如：123 或 Patient/123">
+
+        <label>選擇 AI 分析模型</label>
+        <select id="imgModel">
+            <option value="">-- 請選擇模型 --</option>
+            <option value="Model_Lung_Cancer_V3">肺部癌症偵測模型 V3 (CT)</option>
+            <option value="Model_Pneumonia_V2">肺炎偵測模型 V2 (X-Ray)</option>
+            <option value="Model_Brain_Stroke_V1">腦中風偵測模型 V1 (MRI)</option>
+        </select>
+
+        <label>影像檢查區域/部位</label>
+        <input id="imgArea" placeholder="例如：Right Lung Lobe, Head, Abdomen">
+
+        <button class="submit-btn" onclick="uploadImageAndAnalyze()">上傳影像並進行 AI 分析 (推送 Observation)</button>
+        
+        <hr style="margin: 20px 0;">
+        <h2>🔽 調閱與下載原始影像</h2>
+        <label>Media ID (要下載的檔案 ID)</label>
+        <input id="downloadMediaId" placeholder="例如：Media/456">
+        <button class="submit-btn" onclick="downloadMedia()">調閱並下載影像</button>
+    </div>
+
+
+    <div id="search" class="card" style="display:none;">
+        <h2>🔍 調閱資料</h2>
+        <label>Resource Type</label>
+        <select id="searchType">
+            <option value="Patient">Patient</option>
+            <option value="Observation">Observation</option>
+            <option value="Organization">Organization</option>
+            <option value="Media">Media (原始影像檔)</option>
+            <option value="DiagnosticReport">DiagnosticReport (分析報告)</option>
+        </select>
+        <label>Resource ID</label>
+        <input id="searchId" placeholder="例如：123">
+        <button class="submit-btn" onclick="searchFHIR()">搜尋</button>
+    </div>
+
+    <pre id="result"></pre>
+</div>
+
+<div id="notes">
+    <h2>📝 記事本</h2>
+    <ul id="noteList"></ul>
+    <input type="text" id="manualNote" placeholder="輸入文字後按加入">
+    <button class="submit-btn" onclick="addManualNote()">加入記事本</button>
+</div>
+
+<script>
+const FHIR_BASE = "http://203.64.84.177:8080/fhir";
+let lastResult = null;
+
+// --- Helper Functions ---
+
+function showSection(id) {
+    document.querySelectorAll(".card").forEach(c => c.style.display = "none");
+    document.getElementById(id).style.display = "block";
+    document.querySelectorAll('.card input:not([type="file"])').forEach(i => i.value = '');
+    document.querySelectorAll('.card select').forEach(s => s.selectedIndex = 0);
+    document.getElementById("result").textContent = '';
+}
+
+function toReference(type, id) {
+    id = id.trim();
+    if (id.includes("/")) return id;
+    return `${type}/${id}`;
+}
+
+function addManualNote() {
+    const val = document.getElementById("manualNote").value.trim();
+    if (val === "") return;
+    const li = document.createElement("li");
+    li.textContent = val;
+    document.getElementById("noteList").appendChild(li);
+    document.getElementById("manualNote").value = "";
+}
+
+function addNote(resourceType, id) {
+    const li = document.createElement("li");
+    li.textContent = `${resourceType}: ${id}`;
+    document.getElementById("noteList").appendChild(li);
+}
+
+// --- FHIR CRUD Functions ---
+
+async function postFHIR(resourceType, body) {
+    const url = `${FHIR_BASE}/${resourceType}`;
+    const res = await fetch(url, {
+        method: "POST", 
+        headers: { "Content-Type": "application/fhir+json" }, 
+        body: JSON.stringify(body)
+    });
+    return await res.json();
+}
+
+async function createOrganization() {
+    const body = { resourceType: "Organization", name: document.getElementById("orgName").value };
+    const json = await postFHIR("Organization", body);
+    lastResult = json;
+    document.getElementById("result").textContent = JSON.stringify(json, null, 2);
+    if (json.id) addNote("Organization", json.id);
+}
+
+async function createPatient() {
+    const department = document.getElementById("patDepartment").value;
+    const orgId = document.getElementById("patOrgId").value.trim();
+
+    const body = {
+        resourceType: "Patient",
+        name: [{ family: document.getElementById("patFamily").value, given: [document.getElementById("patGiven").value] }],
+        gender: document.getElementById("patGender").value,
+        birthDate: document.getElementById("patBirthDate").value
+    };
+
+    if (department) {
+        body.extension = [{
+            url: "http://example.org/fhir/StructureDefinition/patient-department", 
+            valueString: department
+        }];
+    }
+
+    if (orgId) body.managingOrganization = { reference: toReference("Organization", orgId) };
+
+    const json = await postFHIR("Patient", body);
+    lastResult = json;
+    document.getElementById("result").textContent = JSON.stringify(json, null, 2);
+    if (json.id) addNote("Patient", json.id);
+}
+
+async function createObservation() {
+    const patientRef = toReference("Patient", document.getElementById("obsPatId").value);
+    const height = parseFloat(document.getElementById("obsHeight").value);
+    const weight = parseFloat(document.getElementById("obsWeight").value);
+    const temp = parseFloat(document.getElementById("obsTemp").value);
+    const pulse = parseFloat(document.getElementById("obsPulse").value);
+
+    const body = {
+        resourceType: "Observation",
+        status: "final",
+        subject: { reference: patientRef },
+        component: [
+            { code: { text: "Height" }, valueQuantity: { value: height, unit: "cm" } },
+            { code: { text: "Weight" }, valueQuantity: { value: weight, unit: "kg" } },
+            { code: { text: "Body Temperature" }, valueQuantity: { value: temp, unit: "°C" } },
+            { code: { text: "Pulse" }, valueQuantity: { value: pulse, unit: "bpm" } }
+        ]
+    };
+
+    const json = await postFHIR("Observation", body);
+    lastResult = json;
+    document.getElementById("result").textContent = JSON.stringify(json, null, 2);
+    if (json.id) addNote("Observation", json.id);
+}
+
+
+/**
+ * ⭐ 新增函數：模擬 AI 模型輸出多個結構化 Observation 結果，並將其推送到伺服器。
+ * @param {string} patientRef - Patient/ID 格式的參考
+ * @returns {Promise<string[]>} - 返回成功建立的 Observation 參考陣列 (e.g., ["Observation/800", "Observation/801"])
+ */
+async function createAIResultObservation(patientRef) {
+    const observations = [];
+
+    // --- 模擬 Observation 1: 肺部混濁度 (Lung Opacity) ---
+    const obsBody1 = {
+        resourceType: "Observation",
+        status: "final",
+        subject: { reference: patientRef },
+        code: {
+            coding: [{ system: "http://loinc.org", code: "76161-1", display: "Lung Opacity" }],
+            text: "AI Predicted Lung Opacity"
+        },
+        valueQuantity: {
+            value: 0.85, // 模擬 85% 混濁度
+            unit: "%"
+        },
+        issued: new Date().toISOString()
+    };
+    const obsJson1 = await postFHIR("Observation", obsBody1);
+    if (obsJson1.id) {
+        const obsRef1 = toReference("Observation", obsJson1.id);
+        observations.push({ reference: obsRef1 });
+        addNote("Observation (AI)", obsJson1.id);
+        document.getElementById("result").textContent += `\n- 成功推送 Observation 1: ${obsRef1}`;
+    }
+
+    // --- 模擬 Observation 2: 結節數量 (Nodule Count) ---
+    const obsBody2 = {
+        resourceType: "Observation",
+        status: "final",
+        subject: { reference: patientRef },
+        code: {
+            coding: [{ system: "http://loinc.org", code: "70034-3", display: "Nodule count" }],
+            text: "AI Predicted Nodule Count"
+        },
+        valueQuantity: {
+            value: 3, 
+            unit: "{count}"
+        },
+        issued: new Date().toISOString()
+    };
+    const obsJson2 = await postFHIR("Observation", obsBody2);
+    if (obsJson2.id) {
+        const obsRef2 = toReference("Observation", obsJson2.id);
+        observations.push({ reference: obsRef2 });
+        addNote("Observation (AI)", obsJson2.id);
+        document.getElementById("result").textContent += `\n- 成功推送 Observation 2: ${obsRef2}`;
+    }
+    
+    return observations; // 返回兩個 Observation 的參考陣列
+}
+
+
+// 上傳影像並進行 AI 分析 (Media + DiagnosticReport)
+async function uploadImageAndAnalyze() {
+    const fileInput = document.getElementById("imgFile");
+    const patientId = document.getElementById("imgPatId").value.trim();
+    const modelUsed = document.getElementById("imgModel").value;
+    const imagingArea = document.getElementById("imgArea").value.trim();
+
+    if (!fileInput.files.length || !patientId || !modelUsed) {
+        alert("請選擇影像檔案、輸入病人 ID，並選擇 AI 分析模型。");
+        return;
+    }
+
+    const file = fileInput.files[0];
+    const patientRef = toReference("Patient", patientId);
+    
+    document.getElementById("result").textContent = "--- 1. 正在將影像上傳為 Media 資源 ---";
+
+    // 步驟 1: 將檔案讀取為 Base64 字串
+    const base64Data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]); 
+        reader.onerror = error => reject(error);
+        reader.readAsDataURL(file);
+    });
+
+    // 步驟 2: 建立 Media Resource (原始影像檔案)
+    const mediaBody = {
+        resourceType: "Media",
+        status: "completed",
+        subject: { reference: patientRef },
+        content: {
+            contentType: file.type,
+            data: base64Data
+        },
+        type: {
+            coding: [{ system: "http://dicom.nema.org/resources/ontology/DCM", code: "CR", display: "Computed Radiography" }]
+        },
+        issued: new Date().toISOString()
+    };
+
+    const mediaJson = await postFHIR("Media", mediaBody);
+    lastResult = mediaJson;
+    document.getElementById("result").textContent += "\n\n--- Media 上傳結果 ---\n" + JSON.stringify(mediaJson, null, 2);
+
+    if (mediaJson.id) {
+        addNote("Media", mediaJson.id);
+        const mediaRef = toReference("Media", mediaJson.id);
+
+        document.getElementById("result").textContent += "\n\n--- 2. 模擬 AI 本機分析並推送 Observation 結果 ---";
+        
+        // ⭐ 步驟 3: 模擬 AI 模型執行，將 Observation 結果推送到伺服器
+        const observationReferences = await createAIResultObservation(patientRef);
+
+        document.getElementById("result").textContent += "\n\n--- 3. 建立 DiagnosticReport 連結影像與 Observation ---";
+
+        // 步驟 4: 建立 DiagnosticReport 引用 Media 和 Observation
+        const reportBody = {
+            resourceType: "DiagnosticReport",
+            status: "final",
+            code: {
+                coding: [{
+                    system: "http://loinc.org",
+                    code: "24606-2",
+                    display: "Radiology report"
+                }],
+                text: `AI Analysis Report (Model: ${modelUsed})`
+            },
+            subject: { reference: patientRef },
+            media: [{ link: { reference: mediaRef } }],
+            issued: new Date().toISOString(),
+            
+            // 新增：bodySite 欄位
+            ...(imagingArea && {
+                bodySite: [{
+                    coding: [{ display: imagingArea }],
+                    text: imagingArea
+                }]
+            }),
+
+            // 儲存 AI 模型作為 Performer 
+            performer: [{
+                display: `AI Model: ${modelUsed}` 
+            }],
+
+            // ⭐ 連結步驟 3 中推送成功的 Observation 參考
+            result: observationReferences, 
+
+            // 模擬 AI 結論
+            conclusion: `AI 偵測結果（使用 ${modelUsed} 模型，區域：${imagingArea}）：
+                        經分析，肺部混濁度為 85% (高風險)，結節計數為 3。建議臨床醫師緊急複核。`,
+        };
+
+        const reportJson = await postFHIR("DiagnosticReport", reportBody);
+        lastResult = reportJson;
+        document.getElementById("result").textContent += "\n\n--- AI 分析報告 (DiagnosticReport) 結果 ---\n" + JSON.stringify(reportJson, null, 2);
+        if (reportJson.id) addNote("DiagnosticReport", reportJson.id);
+
+    } else {
+        alert("Media 資源建立失敗！");
+    }
+}
+
+
+// 下載影像檔案
+async function downloadMedia() {
+    const mediaId = document.getElementById("downloadMediaId").value.trim();
+    if (!mediaId) { alert("請輸入 Media ID (例如: Media/456)"); return; }
+
+    document.getElementById("result").textContent = `正在調閱 ${mediaId} ...`;
+    const mediaRef = toReference("Media", mediaId);
+    
+    try {
+        const res = await fetch(`${FHIR_BASE}/${mediaRef}`, { method: "GET" });
+        const json = await res.json();
+        lastResult = json;
+        document.getElementById("result").textContent = JSON.stringify(json, null, 2);
+
+        if (json.resourceType === "Media" && json.content && json.content.data && json.content.contentType) {
+            const base64Data = json.content.data;
+            const mimeType = json.content.contentType;
+            const link = document.createElement('a');
+            link.href = `data:${mimeType};base64,${base64Data}`;
+            link.download = `${json.id}.${mimeType.split('/')[1] || 'bin'}`;
+
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            document.getElementById("result").textContent += "\n\n✅ 影像已成功解碼並觸發下載！";
+
+        } else if (json.resourceType === "OperationOutcome") {
+             document.getElementById("result").textContent += "\n\n❌ 查詢失敗: " + (json.issue[0]?.details?.text || "資源不存在或 ID 錯誤。");
+        } else {
+            document.getElementById("result").textContent += "\n\n❌ 查詢成功但找不到 Base64 影像資料。";
+        }
+    } catch (error) {
+        document.getElementById("result").textContent += "\n\n❌ 網路或伺服器錯誤: " + error.message;
+    }
+}
+
+// 調閱資料
+async function searchFHIR() {
+    const type = document.getElementById("searchType").value;
+    const id = document.getElementById("searchId").value.trim();
+    if (!id) { alert("請輸入 Resource ID"); return; }
+    const res = await fetch(`${FHIR_BASE}/${type}/${id}`, { method: "GET" });
+    const json = await res.json();
+    lastResult = json;
+    document.getElementById("result").textContent = JSON.stringify(json, null, 2);
+}
+</script>
+
+</body>
+</html>
